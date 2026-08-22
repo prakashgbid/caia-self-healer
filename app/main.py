@@ -64,9 +64,26 @@ class KillSwitchWrite(BaseModel):
 async def read_kill_switch(name: str) -> dict:
     """STOL-6987: durable Postgres-backed kill switch, read by all CAIA
     consumers via caia_safety.KillSwitch. Redis-cached 5s; Postgres is
-    authoritative and survives container recreate/restart/reboot."""
-    row = get_kill_switch(name)
-    return row.__dict__
+    authoritative and survives container recreate/restart/reboot.
+
+    Fails SAFE: if Postgres/Redis are unreachable this must report engaged
+    (paused), matching state.StateStore.kill_switch_active() and the
+    documented contract in README.md - a raw 500 here would leave callers
+    with no signal at all and undermine the whole point of a durable,
+    fail-safe switch."""
+    try:
+        row = get_kill_switch(name)
+        return row.__dict__
+    except Exception as exc:  # noqa: BLE001
+        log.error("kill_switch_read_failed_failing_safe", name=name, error=str(exc))
+        return {
+            "name": name,
+            "enabled": True,
+            "engaged_at": None,
+            "engaged_by": None,
+            "reason": f"fail-safe: kill-switch backend unreachable ({exc.__class__.__name__})",
+            "updated_at": None,
+        }
 
 
 @app.post("/safety/kill-switch/{name}", dependencies=[Depends(_require_manual_fire_auth)])
