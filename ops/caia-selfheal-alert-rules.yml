@@ -1,0 +1,35 @@
+# Alert rules for caia-self-healer's own metrics. Deployed at
+# /home/s903/stolution/monitoring/prometheus/caia_selfheal_alert_rules.yml
+# and appended to the rule_files list in prometheus.yml.
+groups:
+  - name: caia-selfheal
+    rules:
+      - alert: SelfHealerDown
+        expr: up{job="caia-self-healer"} == 0
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "caia-self-healer target is down - no autonomous detection/fix loops running"
+
+      - alert: SelfHealPatternDisabledByEscalation
+        expr: selfheal_pattern_disabled == 1
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "caia-self-healer disabled auto-fix for pattern {{ $labels.pattern }} after 3+ fires/hr - human review required"
+
+      - alert: SelfHealActionErrorRateHigh
+        expr: increase(selfheal_actions_total{result="error"}[15m]) > 3
+        labels:
+          severity: warning
+        annotations:
+          summary: "caia-self-healer fix actions erroring repeatedly for pattern {{ $labels.pattern }}"
+
+      - alert: SelfHealDetectionsFiringRepeatedly
+        expr: increase(selfheal_detections_total[1h]) > 10
+        labels:
+          severity: warning
+        annotations:
+          summary: "caia-self-healer pattern {{ $labels.pattern }} has fired >10x in the last hour"

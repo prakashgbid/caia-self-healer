@@ -1,0 +1,5 @@
+# Add this job to /home/s903/stolution/monitoring/prometheus/prometheus.yml
+# under scrape_configs (reuse doctrine: same Prometheus, no new instance).
+  - job_name: 'caia-self-healer'
+    static_configs:
+      - targets: ['caia-self-healer:9140']

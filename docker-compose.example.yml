@@ -1,0 +1,56 @@
+# Standalone example stack for local dev / evaluation - not the stolution
+# production deployment (see ops/docker-compose.stolution.yml for that).
+# Brings up Postgres + Redis + caia-self-healer so the durable kill-switch
+# API and pattern-detection loop work end to end without any other infra.
+#
+#   docker compose -f docker-compose.example.yml up -d
+#   curl -s localhost:9140/healthz
+#   curl -s -X POST localhost:9140/safety/kill-switch/autofactory \
+#     -H 'Authorization: Bearer devtoken' \
+#     -H 'Content-Type: application/json' \
+#     -d '{"enabled": true, "engaged_by": "you", "reason": "testing"}'
+#   curl -s localhost:9140/safety/kill-switch/autofactory
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: selfheal-example-postgres
+    environment:
+      POSTGRES_USER: stolution
+      POSTGRES_PASSWORD: devpassword
+      POSTGRES_DB: orch
+    volumes:
+      - ./ops/init-safety-schema.sql:/docker-entrypoint-initdb.d/init-safety-schema.sql:ro
+    ports:
+      - "55432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U stolution -d orch"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    container_name: selfheal-example-redis
+    ports:
+      - "56379:6379"
+
+  caia-self-healer:
+    build: .
+    image: caia-self-healer:0.1.0
+    container_name: selfheal-example-service
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_started
+    environment:
+      SELFHEAL_SAFETY_PG_DSN: postgresql://stolution:{password}@postgres:5432/orch
+      SELFHEAL_DB_PASSWORD: devpassword
+      SELFHEAL_SAFETY_REDIS_URL: redis://redis:6379/13
+      SELFHEAL_MANUAL_FIRE_TOKEN: devtoken
+      SELFHEAL_LOG_LEVEL: INFO
+    ports:
+      - "9140:9140"
+    # No Vault/Docker-socket/kubeconfig mounted in this minimal example -
+    # detection loops that need them will log warnings and skip; the
+    # kill-switch API and /healthz work fully standalone.

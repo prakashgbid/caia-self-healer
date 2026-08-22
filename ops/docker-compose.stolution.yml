@@ -1,0 +1,51 @@
+# Stanza for the stolution compose stack. Merge into
+# /home/s903/stolution/docker-compose.monitoring.yml (or run standalone with
+# `docker compose -f ops/docker-compose.self-healer.yml up -d` for dev/testing
+# - it attaches to the pre-existing external `stolution-network`).
+services:
+  caia-self-healer:
+    build:
+      context: ../
+      dockerfile: Dockerfile
+    image: caia-self-healer:0.1.0
+    container_name: caia-self-healer
+    restart: unless-stopped
+    environment:
+      VAULT_ROLE_ID: ${CLAUDE_ORCHESTRATOR_ROLE_ID}
+      VAULT_SECRET_ID: ${CLAUDE_ORCHESTRATOR_SECRET_ID}
+      SELFHEAL_VAULT_ADDR: http://stolution-vault:8200
+      SELFHEAL_PROMETHEUS_URL: http://stolution-prometheus:9090
+      SELFHEAL_ALERTMANAGER_URL: http://stolution-alertmanager:9093
+      SELFHEAL_KAFKA_BOOTSTRAP: stolution-kafka:9092
+      SELFHEAL_LOG_LEVEL: INFO
+      SELFHEAL_KILL_SWITCH_FILE: /host-tmp/autofactory.paused
+    ports:
+      - "9140:9140"
+    networks:
+      - stolution-network
+      - stolution_monitoring
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - /home/s903/.kube/config:/root/.kube/config:ro
+      # [[runaway-loop-guard]] STOL-6987 follow-up 2026-08-21: legacy
+      # kill-switch file consumed by caia-scheduler/caia-orchestrator lives
+      # on the HOST /tmp; without this mount set_kill_switch() was writing
+      # into this container's own ephemeral /tmp and never reaching them.
+      - /tmp:/host-tmp
+    labels:
+      prometheus.scrape: "true"
+      prometheus.path: /metrics
+      prometheus.port: "9140"
+      traefik.enable: "true"
+      traefik.http.routers.self-healer.rule: "Host(`self-healer.stolution.com`)"
+      traefik.http.routers.self-healer.entrypoints: "websecure"
+      traefik.http.routers.self-healer.tls.certresolver: "cloudflare"
+      traefik.http.services.self-healer.loadbalancer.server.port: "9140"
+
+networks:
+  stolution-network:
+    external: true
+  stolution_monitoring:
+    external: true
